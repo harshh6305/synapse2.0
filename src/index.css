@@ -1,0 +1,132 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 212 67% 97%;
+    --foreground: 222 47% 11%;
+    --card: 210 60% 99%;
+    --card-foreground: 222 47% 11%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 204 94% 94%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 213 38% 93%;
+    --muted-foreground: 215 18% 43%;
+    --accent: 204 90% 94%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 213 32% 88%;
+    --input: 213 32% 88%;
+    --ring: 199 89% 48%;
+    --radius: 1rem;
+  }
+
+  .dark {
+    --background: 222 47% 7%;
+    --foreground: 210 40% 96%;
+    --card: 222 41% 11%;
+    --card-foreground: 210 40% 96%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 33% 16%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 217 33% 16%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 96%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 33% 19%;
+    --input: 217 33% 19%;
+    --ring: 199 89% 48%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    @apply font-sans text-[#0F172A] dark:text-[#F1F5F9];
+    background-color: #eef5fc;
+    overflow-x: hidden;
+  }
+
+  .dark body,
+  html.dark {
+    background-color: #09111e;
+  }
+}
+
+@layer components {
+  /* Layered Frosted Glass Card */
+  .synapse-card {
+    @apply rounded-2xl border border-white/80 dark:border-sky-200/10
+      bg-white/65 dark:bg-slate-900/55
+      backdrop-blur-xl
+      shadow-glass dark:shadow-glass-dark
+      transition-all duration-200;
+  }
+
+  /* Recessed Neumorphic + Translucent Surface Well */
+  .synapse-surface {
+    @apply rounded-xl border border-white/70 dark:border-slate-700/40
+      bg-[#EDF4FC]/75 dark:bg-slate-950/55
+      backdrop-blur-md
+      shadow-neu-inset dark:shadow-neu-inset-dark
+      transition-colors;
+  }
+
+  /* Raised Neumorphic Interactive Pill */
+  .synapse-neu {
+    @apply rounded-xl border border-white/80 dark:border-slate-700/40
+      bg-[#F4F8FD]/90 dark:bg-slate-800/75
+      shadow-neu-raised dark:shadow-neu-raised-dark
+      transition-all duration-150;
+  }
+
+  /* Neumorphic Recessed Select / Control */
+  .synapse-select {
+    @apply rounded-xl border border-white/80 dark:border-slate-700/40
+      bg-[#EDF4FC]/85 dark:bg-slate-950/65
+      text-[#0F172A] dark:text-[#F1F5F9]
+      shadow-neu-inset dark:shadow-neu-inset-dark
+      focus:outline-none focus:ring-2 focus:ring-sky-400/40
+      transition-all;
+  }
+
+  /* Frosted Floating Glass Panel */
+  .synapse-glass-panel {
+    @apply rounded-2xl border border-white/80 dark:border-sky-200/10
+      bg-white/75 dark:bg-slate-900/75
+      backdrop-blur-2xl
+      shadow-glass dark:shadow-glass-dark;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(14, 165, 233, 0.25) transparent;
+  }
+}
+
+/* Custom React Flow overrides for Glassmorphic Topology */
+.react-flow__controls {
+  @apply !bg-white/75 dark:!bg-slate-900/75 !backdrop-blur-xl !border !border-white/80 dark:!border-sky-200/10 !rounded-2xl !shadow-glass dark:!shadow-glass-dark overflow-hidden;
+}
+
+.react-flow__controls-button {
+  @apply !bg-transparent !border-b !border-slate-200/60 dark:!border-slate-700/50 !text-[#0F172A] dark:!text-[#F1F5F9] hover:!bg-sky-500/10;
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.react-flow__minimap {
+  @apply !bg-white/75 dark:!bg-slate-900/75 !backdrop-blur-xl !border !border-white/80 dark:!border-sky-200/10 !rounded-2xl !shadow-glass dark:!shadow-glass-dark;
+}

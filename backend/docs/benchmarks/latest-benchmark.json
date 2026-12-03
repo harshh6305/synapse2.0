@@ -1,0 +1,44 @@
+{
+  "generatedAt": "2026-12-02T07:49:21.835Z",
+  "results": [
+    {
+      "benchmark": "Pipeline_1MiB_Text",
+      "inputBytes": 1048576,
+      "storedBytes": 2613,
+      "compressionRatio": 401.29,
+      "encodeMs": 10.38,
+      "decodeMs": 7.67,
+      "throughputMbps": 96.32
+    },
+    {
+      "benchmark": "Pipeline_4MiB_Text",
+      "inputBytes": 4194304,
+      "storedBytes": 10232,
+      "compressionRatio": 409.92,
+      "encodeMs": 13.27,
+      "decodeMs": 14.47,
+      "throughputMbps": 301.35
+    },
+    {
+      "benchmark": "Pipeline_16MiB_Text",
+      "inputBytes": 16777216,
+      "storedBytes": 40755,
+      "compressionRatio": 411.66,
+      "encodeMs": 50.28,
+      "decodeMs": 57.3,
+      "throughputMbps": 318.23
+    },
+    {
+      "benchmark": "ConsistentHashing_4to5Nodes_1000Chunks",
+      "migratedKeys": 193,
+      "migrationPct": 19.3
+    },
+    {
+      "benchmark": "ErasureCoding_RS_2_2_256KiB",
+      "storageOverheadPct": 100,
+      "mirror3xOverheadPct": 200,
+      "encodeMs": 11.72,
+      "decode2LossMs": 10.86
+    }
+  ]
+}

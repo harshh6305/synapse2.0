@@ -1,0 +1,234 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - synapse_internal
+
+  api-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      PORT: 5000
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai-service:8000
+      BACKUP_STORAGE_DIR: /app/backups-vault
+    volumes:
+      - backup_vault:/app/backups-vault
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - synapse_internal
+      - synapse_public
+
+  background-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["node", "dist/jobs/worker.js"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai-service:8000
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - synapse_internal
+
+  storage-node-1:
+    build:
+      context: ./storage-node
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ID: SYN-NODE-01
+      PORT: 5001
+      STORAGE_DIR: /data
+      COORDINATOR_URL: http://api-backend:5000
+      NODE_ENDPOINT: http://storage-node-1:5001
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-CHANGE_ME}
+      HEARTBEAT_INTERVAL_MS: 5000
+    volumes:
+      - node1_data:/data
+    depends_on:
+      api-backend:
+        condition: service_healthy
+    networks:
+      - synapse_internal
+
+  storage-node-2:
+    build:
+      context: ./storage-node
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ID: SYN-NODE-02
+      PORT: 5002
+      STORAGE_DIR: /data
+      COORDINATOR_URL: http://api-backend:5000
+      NODE_ENDPOINT: http://storage-node-2:5002
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-CHANGE_ME}
+      HEARTBEAT_INTERVAL_MS: 5000
+    volumes:
+      - node2_data:/data
+    depends_on:
+      api-backend:
+        condition: service_healthy
+    networks:
+      - synapse_internal
+
+  storage-node-3:
+    build:
+      context: ./storage-node
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ID: SYN-NODE-03
+      PORT: 5003
+      STORAGE_DIR: /data
+      COORDINATOR_URL: http://api-backend:5000
+      NODE_ENDPOINT: http://storage-node-3:5003
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-CHANGE_ME}
+      HEARTBEAT_INTERVAL_MS: 5000
+    volumes:
+      - node3_data:/data
+    depends_on:
+      api-backend:
+        condition: service_healthy
+    networks:
+      - synapse_internal
+
+  storage-node-4:
+    build:
+      context: ./storage-node
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ID: SYN-NODE-04
+      PORT: 5004
+      STORAGE_DIR: /data
+      COORDINATOR_URL: http://api-backend:5000
+      NODE_ENDPOINT: http://storage-node-4:5004
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-CHANGE_ME}
+      HEARTBEAT_INTERVAL_MS: 5000
+    volumes:
+      - node4_data:/data
+    depends_on:
+      api-backend:
+        condition: service_healthy
+    networks:
+      - synapse_internal
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-backend
+    networks:
+      - synapse_public
+
+  # AI & Forecasting Service (FastAPI)
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    networks:
+      - synapse_internal
+      - synapse_public
+
+  # Optional ClamAV Antivirus Daemon (--profile security)
+  clamav:
+    profiles: ["security"]
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    networks:
+      - synapse_internal
+
+  # Optional Monitoring Stack (--profile monitoring)
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - synapse_internal
+      - synapse_public
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    networks:
+      - synapse_internal
+      - synapse_public
+
+  # Optional NGINX Gateway (--profile gateway)
+  nginx:
+    profiles: ["gateway"]
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - api-backend
+    networks:
+      - synapse_public
+
+volumes:
+  redis_data:
+  backup_vault:
+  node1_data:
+  node2_data:
+  node3_data:
+  node4_data:
+
+networks:
+  synapse_internal:
+    internal: true
+  synapse_public:

@@ -1,0 +1,736 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  ADMIN
+  USER
+  VIEWER
+}
+
+enum NodeState {
+  ONLINE
+  DEGRADED
+  SUSPECTED
+  OFFLINE
+  RECOVERING
+  MAINTENANCE
+  DRAINING
+}
+
+enum StorageTierType {
+  HOT
+  WARM
+  COLD
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  QUARANTINED
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SeverityLevel {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Role {
+  id            String       @id @default(cuid()) @map("_id")
+  name          RoleName     @unique
+  description   String?
+  users         User[]
+  permissionIds String[]
+  permissions   Permission[] @relation(fields: [permissionIds], references: [id])
+  createdAt     DateTime     @default(now())
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid()) @map("_id")
+  code        String   @unique
+  description String?
+  roleIds     String[]
+  roles       Role[]   @relation(fields: [roleIds], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@map("permissions")
+}
+
+model User {
+  id String @id @default(cuid()) @map("_id")
+  name                String
+  email               String                 @unique
+  passwordHash        String
+  roleId              String
+  role                Role                   @relation(fields: [roleId], references: [id])
+  emailVerified       Boolean                @default(false)
+  verificationToken   String?
+  resetTokenHash      String?
+  resetTokenExpiresAt DateTime?
+  twoFactorEnabled    Boolean                @default(false)
+  twoFactorSecret     String?
+  failedLoginAttempts Int                    @default(0)
+  lockedUntil         DateTime?
+  storageQuotaBytes   BigInt                 @default(107374182400) // 100 GiB default
+  storageUsedBytes    BigInt                 @default(0)
+  aiConsentGranted    Boolean                @default(false)
+  isActive            Boolean                @default(true)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  sessions            UserSession[]
+  refreshTokens       RefreshToken[]
+  workspaceMembers    WorkspaceMember[]
+  ownedFiles          File[]                 @relation("FileOwner")
+  folders             Folder[]
+  fileVersions        FileVersion[]
+  uploadSessions      UploadSession[]
+  shares              FileShare[]
+  accessPermissions   FileAccessPermission[]
+  accessHistory       FileAccessHistory[]
+  securityEvents      SecurityEvent[]
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+  aiConversations     AiConversation[]
+  backups             BackupRecord[]
+
+  @@map("users")
+}
+
+model UserSession {
+  id String @id @default(cuid()) @map("_id")
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ipAddress    String?
+  userAgent    String?
+  deviceInfo   String?
+  revoked      Boolean        @default(false)
+  lastActiveAt DateTime       @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime       @default(now())
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revoked])
+  @@map("user_sessions")
+}
+
+model RefreshToken {
+  id String @id @default(cuid()) @map("_id")
+  tokenHash   String       @unique
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId   String?
+  session     UserSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  revoked     Boolean      @default(false)
+  replacedBy  String?
+  expiresAt   DateTime
+  createdAt   DateTime     @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Workspace {
+  id String @id @default(cuid()) @map("_id")
+  name        String
+  slug        String            @unique
+  quotaBytes  BigInt            @default(1099511627776) // 1 TiB
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  members     WorkspaceMember[]
+  folders     Folder[]
+  files       File[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id String @id @default(cuid()) @map("_id")
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        RoleName  @default(USER)
+  joinedAt    DateTime  @default(now())
+
+  @@unique([workspaceId, userId])
+  @@map("workspace_members")
+}
+
+model Folder {
+  id String @id @default(cuid()) @map("_id")
+  name        String
+  parentId    String?
+  parent      Folder?    @relation("FolderTree", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children    Folder[]   @relation("FolderTree")
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  trashed     Boolean    @default(false)
+  trashedAt   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  files       File[]
+
+  @@index([ownerId, parentId, trashed])
+  @@map("folders")
+}
+
+model File {
+  id String @id @default(cuid()) @map("_id")
+  name                    String
+  sanitizedName           String
+  mimeType                String
+  extension               String
+  category                String                 @default("Other")
+  sizeBytes               BigInt
+  sha256                  String
+  ownerId                 String
+  owner                   User                   @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  workspaceId             String?
+  workspace               Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  folderId                String?
+  folder                  Folder?                @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  currentVersionId        String?
+  policyId                String?
+  policy                  StoragePolicy?         @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  tier                    StorageTierType        @default(HOT)
+  targetReplicationFactor Int                    @default(2)
+  actualReplicationFactor Int                    @default(0)
+  scanStatus              ScanStatus             @default(PENDING)
+  encrypted               Boolean                @default(true)
+  encryptionKeyVersion    Int                    @default(1)
+  favorite                Boolean                @default(false)
+  trashed                 Boolean                @default(false)
+  trashedAt               DateTime?
+  lastAccessedAt          DateTime               @default(now())
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  versions                FileVersion[]
+  shares                  FileShare[]
+  permissions             FileAccessPermission[]
+  accessHistory           FileAccessHistory[]
+  storageTiers            StorageTier[]
+  securityEvents          SecurityEvent[]
+
+  @@index([ownerId, folderId, trashed])
+  @@index([sha256])
+  @@map("files")
+}
+
+model FileVersion {
+  id String @id @default(cuid()) @map("_id")
+  fileId          String
+  file            File                @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  versionNumber   Int
+  sizeBytes       BigInt
+  sha256          String
+  modifiedById    String
+  modifiedBy      User                @relation(fields: [modifiedById], references: [id])
+  changeNote      String?
+  createdAt       DateTime            @default(now())
+
+  chunkMappings   FileChunkMapping[]
+  segments        DocumentSegment[]
+  analysisResults AiAnalysisResult[]
+  backupItems     BackupItem[]
+
+  @@unique([fileId, versionNumber])
+  @@map("file_versions")
+}
+
+model Chunk {
+  id String @id @default(cuid()) @map("_id")
+  sha256               String
+  encryptionDomain     String
+  originalSizeBytes    Int
+  storedSizeBytes      Int
+  compressed           Boolean              @default(false)
+  compressionAlgo      String?
+  encrypted            Boolean              @default(true)
+  encryptionNonce      String?
+  encryptionAuthTag    String?
+  encryptionKeyVersion Int                  @default(1)
+  refCount             Int                  @default(1)
+  erasureCoded         Boolean              @default(false)
+  erasureScheme        String?
+  createdAt            DateTime             @default(now())
+
+  mappings             FileChunkMapping[]
+  replicas             ChunkReplica[]
+  compressionRecord    CompressionRecord?
+  dedupRecord          DeduplicationRecord?
+  replicationJobs      ReplicationJob[]
+  recoveryJobs         RecoveryJob[]
+  rebalancingJobs      RebalancingJob[]
+
+  @@unique([sha256, encryptionDomain])
+  @@index([refCount])
+  @@map("chunks")
+}
+
+model FileChunkMapping {
+  id String @id @default(cuid()) @map("_id")
+  fileVersionId String
+  fileVersion   FileVersion @relation(fields: [fileVersionId], references: [id], onDelete: Cascade)
+  chunkId       String
+  chunk         Chunk       @relation(fields: [chunkId], references: [id])
+  sequenceIndex Int
+  shardIndex    Int         @default(0) // Used when erasure-coded (0..k+m-1)
+
+  @@unique([fileVersionId, sequenceIndex, shardIndex])
+  @@index([chunkId])
+  @@map("file_chunk_mappings")
+}
+
+model StorageNode {
+  id                 String           @id @map("_id")
+  name               String           @unique
+  endpointUrl        String
+  ipAddress          String
+  port               Int
+  rackRegion         String           @default("Rack A")
+  tierClass          StorageTierType  @default(HOT)
+  status             NodeState        @default(ONLINE)
+  totalStorageBytes  BigInt
+  usedStorageBytes   BigInt           @default(0)
+  cpuUsagePercent    Float            @default(0)
+  memoryUsagePercent Float            @default(0)
+  latencyMs          Float            @default(0)
+  uploadSpeedMbps    Float            @default(0)
+  downloadSpeedMbps  Float            @default(0)
+  activeConnections  Int              @default(0)
+  weight             Int              @default(1)
+  virtualNodes       Int              @default(128)
+  isTestNode         Boolean          @default(false)
+  lastHeartbeatAt    DateTime?
+  registeredAt       DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  replicas           ChunkReplica[]
+  heartbeats         NodeHeartbeat[]
+
+  @@map("storage_nodes")
+}
+
+model ChunkReplica {
+  id String @id @default(cuid()) @map("_id")
+  chunkId        String
+  chunk          Chunk       @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  nodeId         String
+  node           StorageNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  isPrimary      Boolean     @default(false)
+  verified       Boolean     @default(true)
+  corrupted      Boolean     @default(false)
+  lastVerifiedAt DateTime    @default(now())
+  createdAt      DateTime    @default(now())
+
+  @@unique([chunkId, nodeId])
+  @@index([nodeId])
+  @@map("chunk_replicas")
+}
+
+model NodeHeartbeat {
+  id String @id @default(cuid()) @map("_id")
+  nodeId               String
+  node                 StorageNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  status               NodeState
+  cpuUsage             Float
+  memoryUsage          Float
+  availableStorageBytes BigInt
+  activeConnections    Int
+  latencyMs            Float
+  recordedAt           DateTime    @default(now())
+
+  @@index([nodeId, recordedAt])
+  @@map("node_heartbeats")
+}
+
+model UploadSession {
+  id String @id @default(cuid()) @map("_id")
+  userId          String
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName        String
+  mimeType        String
+  totalSizeBytes  BigInt
+  chunkSizeBytes  Int
+  totalParts      Int
+  folderId        String?
+  policyId        String?
+  status          JobStatus           @default(PROCESSING)
+  expiresAt       DateTime
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  parts           UploadSessionPart[]
+
+  @@index([userId, status])
+  @@map("upload_sessions")
+}
+
+model UploadSessionPart {
+  id String @id @default(cuid()) @map("_id")
+  sessionId     String
+  session       UploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  partNumber    Int
+  sizeBytes     Int
+  sha256        String
+  chunkId       String?
+  uploadedAt    DateTime      @default(now())
+
+  @@unique([sessionId, partNumber])
+  @@map("upload_session_parts")
+}
+
+model ReplicationJob {
+  id String @id @default(cuid()) @map("_id")
+  chunkId      String
+  chunk        Chunk     @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  sourceNodeId String?
+  targetNodeId String
+  status       JobStatus @default(QUEUED)
+  attempts     Int       @default(0)
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+
+  @@index([status])
+  @@map("replication_jobs")
+}
+
+model RecoveryJob {
+  id String @id @default(cuid()) @map("_id")
+  failedNodeId   String
+  chunkId        String?
+  chunk          Chunk?    @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  sourceNodeId   String?
+  targetNodeId   String?
+  status         JobStatus @default(QUEUED)
+  affectedChunks Int       @default(0)
+  recoveredChunks Int      @default(0)
+  durationMs     Int?
+  isSimulation   Boolean   @default(false)
+  report         String?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  @@index([status, createdAt])
+  @@map("recovery_jobs")
+}
+
+model RebalancingJob {
+  id String @id @default(cuid()) @map("_id")
+  chunkId      String?
+  chunk        Chunk?    @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  sourceNodeId String
+  targetNodeId String
+  status       JobStatus @default(QUEUED)
+  progress     Int       @default(0)
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+
+  @@map("rebalancing_jobs")
+}
+
+model FileShare {
+  id String @id @default(cuid()) @map("_id")
+  fileId        String
+  file          File      @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  createdById   String
+  createdBy     User      @relation(fields: [createdById], references: [id])
+  tokenHash     String    @unique
+  permission    String    @default("VIEWER") // VIEWER, DOWNLOAD, EDITOR
+  passwordHash  String?
+  expiresAt     DateTime?
+  revoked       Boolean   @default(false)
+  accessCount   Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  @@index([fileId, revoked])
+  @@map("file_shares")
+}
+
+model FileAccessPermission {
+  id String @id @default(cuid()) @map("_id")
+  fileId     String
+  file       File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission String   @default("VIEWER") // OWNER, EDITOR, VIEWER
+  grantedAt  DateTime @default(now())
+
+  @@unique([fileId, userId])
+  @@map("file_access_permissions")
+}
+
+model FileAccessHistory {
+  id String @id @default(cuid()) @map("_id")
+  fileId     String
+  file       File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  ipAddress  String?
+  accessedAt DateTime @default(now())
+
+  @@index([fileId, accessedAt])
+  @@map("file_access_history")
+}
+
+model StoragePolicy {
+  id String @id @default(cuid()) @map("_id")
+  name              String   @unique
+  description       String?
+  replicationFactor Int      @default(2)
+  erasureCoding     String?  // e.g. "RS(2+2)"
+  priority          String   @default("Normal")
+  autoHeal          Boolean  @default(true)
+  files             File[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("storage_policies")
+}
+
+model StorageTier {
+  id String @id @default(cuid()) @map("_id")
+  fileId     String
+  file       File            @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  fromTier   StorageTierType?
+  toTier     StorageTierType
+  reason     String
+  migratedAt DateTime        @default(now())
+
+  @@map("storage_tiers")
+}
+
+model CompressionRecord {
+  id String @id @default(cuid()) @map("_id")
+  chunkId         String   @unique
+  chunk           Chunk    @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  algorithm       String
+  originalBytes   Int
+  compressedBytes Int
+  ratio           Float
+  createdAt       DateTime @default(now())
+
+  @@map("compression_records")
+}
+
+model DeduplicationRecord {
+  id String @id @default(cuid()) @map("_id")
+  chunkId          String   @unique
+  chunk            Chunk    @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  dedupHits        Int      @default(0)
+  savedBytes       BigInt   @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@map("deduplication_records")
+}
+
+model BackupRecord {
+  id String @id @default(cuid()) @map("_id")
+  name         String
+  backupType   String       // FULL, INCREMENTAL
+  createdById  String?
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  status       JobStatus    @default(QUEUED)
+  verified     Boolean      @default(false)
+  sizeBytes    BigInt       @default(0)
+  storagePath  String
+  manifestHash String?
+  durationMs   Int?
+  startedAt    DateTime     @default(now())
+  completedAt  DateTime?
+  items        BackupItem[]
+
+  @@map("backup_records")
+}
+
+model BackupItem {
+  id String @id @default(cuid()) @map("_id")
+  backupId      String
+  backup        BackupRecord @relation(fields: [backupId], references: [id], onDelete: Cascade)
+  fileVersionId String
+  fileVersion   FileVersion  @relation(fields: [fileVersionId], references: [id], onDelete: Cascade)
+  checksum      String
+
+  @@map("backup_items")
+}
+
+model SecurityEvent {
+  id String @id @default(cuid()) @map("_id")
+  eventType       String
+  severity        SeverityLevel @default(MEDIUM)
+  userId          String?
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fileId          String?
+  file            File?         @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  sourceIp        String?
+  detectionReason String
+  status          String        @default("OPEN") // OPEN, INVESTIGATING, MITIGATED, RESOLVED
+  createdAt       DateTime      @default(now())
+  resolvedAt      DateTime?
+
+  @@index([status, severity])
+  @@map("security_events")
+}
+
+model AuditLog {
+  id String @id @default(cuid()) @map("_id")
+  userId     String?
+  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  resourceId String?
+  resource   String?
+  ipAddress  String?
+  userAgent  String?
+  requestId  String?
+  severity   SeverityLevel @default(INFO)
+  status     String        @default("SUCCESS")
+  prevHash   String?
+  entryHash  String
+  createdAt  DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id String @id @default(cuid()) @map("_id")
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("info")
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+model DocumentSegment {
+  id String @id @default(cuid()) @map("_id")
+  fileVersionId String
+  fileVersion   FileVersion         @relation(fields: [fileVersionId], references: [id], onDelete: Cascade)
+  segmentIndex  Int
+  pageNumber    Int?
+  content       String
+  embeddings    DocumentEmbedding[]
+
+  @@index([fileVersionId])
+  @@map("document_segments")
+}
+
+model DocumentEmbedding {
+  id String @id @default(cuid()) @map("_id")
+  segmentId String
+  segment   DocumentSegment             @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  modelName String
+  embedding Float[]
+  createdAt DateTime                    @default(now())
+
+  @@map("document_embeddings")
+}
+
+model AiConversation {
+  id String @id @default(cuid()) @map("_id")
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @default("Document Assistant Session")
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  messages  AiMessage[]
+
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id String @id @default(cuid()) @map("_id")
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String         // user, assistant
+  content        String
+  sourcesJson    String?
+  tokensUsed     Int?
+  createdAt      DateTime       @default(now())
+
+  @@map("ai_messages")
+}
+
+model AiAnalysisResult {
+  id String @id @default(cuid()) @map("_id")
+  fileVersionId String      @unique
+  fileVersion   FileVersion @relation(fields: [fileVersionId], references: [id], onDelete: Cascade)
+  summary       String?
+  keyPointsJson String?
+  category      String?
+  confidence    Float?
+  tagsJson      String?
+  ocrText       String?
+  ocrStatus     JobStatus   @default(QUEUED)
+  dlpFlagsJson  String?
+  modelUsed     String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@map("ai_analysis_results")
+}
+
+model SystemMetric {
+  id String @id @default(cuid()) @map("_id")
+  logicalBytes       BigInt
+  physicalBytes      BigInt
+  activeNodes        Int
+  avgLatencyMs       Float
+  throughputMbps     Float
+  availabilityPct    Float
+  recordedAt         DateTime @default(now())
+
+  @@index([recordedAt])
+  @@map("system_metrics")
+}
+
+model StorageForecast {
+  id String @id @default(cuid()) @map("_id")
+  horizonDays        Int
+  predictedBytes     BigInt
+  exhaustionDate     DateTime?
+  recommendedAddGb   Int?
+  modelR2Score       Float?
+  generatedAt        DateTime @default(now())
+
+  @@map("storage_forecasts")
+}
+
+model SystemSetting {
+  key       String   @id @map("_id")
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
